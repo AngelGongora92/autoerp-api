@@ -4,8 +4,8 @@ from typing import List, Optional
 from sqlalchemy import select, func
 import math
 from .database import get_db, Order, OrderExtraItems, OrderExtraInfo, BodyworkDetailTypes, BodyworkDetails, OrderInventoryData, User, Vehicle, Model, Customer, Appointment, AppointmentStatus, OrderItem, InventoryTypes, InventoryItems
-from sqlalchemy.orm import joinedload
-from .schemas.user import CreateOrder, OrderResponse, OrderUpdate, OrderExtraItemsResponse, OrderExtraInfoCreate, OrderExtraInfoResponse, BodyworkDetailTypesResponse, BodyworkDetailTypesCreate, BodyworkDetailsResponse, BodyworkDetailsCreate, BodyworkDetailTypesUpdate, BodyworkDetailsUpdate, InventoryTypesResponse, InventoryTypesCreate, InventoryItemsCreate, InventoryItemsResponse, InventoryItemsByTypeResponse, InventoryItemReorder, OrderInventoryDataCreate, OrderInventoryDataResponse, InventoryTypesReorder, InventoryTypesUpdate, InventoryItemsUpdate, OrdersPaginatedResponse
+from sqlalchemy.orm import joinedload, selectinload
+from .schemas.user import CreateOrder, OrderResponse, OrderResponseNested, OrderUpdate, OrderExtraItemsResponse, OrderExtraInfoCreate, OrderExtraInfoResponse, BodyworkDetailTypesResponse, BodyworkDetailTypesCreate, BodyworkDetailsResponse, BodyworkDetailsCreate, BodyworkDetailTypesUpdate, BodyworkDetailsUpdate, InventoryTypesResponse, InventoryTypesCreate, InventoryItemsCreate, InventoryItemsResponse, InventoryItemsByTypeResponse, InventoryItemReorder, OrderInventoryDataCreate, OrderInventoryDataResponse, InventoryTypesReorder, InventoryTypesUpdate, InventoryItemsUpdate, OrdersPaginatedResponse
 from api.auth_deps import get_current_user
 
 router = APIRouter()
@@ -194,18 +194,28 @@ async def get_all_orders(
     }
 
 
-@router.get("/{order_id}", response_model=OrderResponse)
+@router.get("/{order_id}", response_model=OrderResponseNested)
 async def get_order_by_id(
     order_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Obtiene orden por ID
+    Obtiene orden por ID incluyendo relaciones anidadas (customer, vehicle, advisor, mechanic, items).
     """
-    order = db.scalar(
-        select(Order).where(Order.order_id == order_id, Order.company_id == current_user.company_id)
+    stmt = (
+        select(Order)
+        .options(
+            joinedload(Order.customer),
+            joinedload(Order.vehicle).joinedload(Vehicle.model).joinedload(Model.make),
+            joinedload(Order.vehicle).joinedload(Vehicle.motor),
+            joinedload(Order.advisor),
+            joinedload(Order.mechanic),
+            selectinload(Order.items).joinedload(OrderItem.reason),
+        )
+        .where(Order.order_id == order_id, Order.company_id == current_user.company_id)
     )
+    order = db.scalar(stmt)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found or access denied")
     return order
