@@ -313,6 +313,7 @@ class VehicleResponseShort(BaseModel):
     year: int
     vin: Optional[str] = None
     model: VehicleModelShort
+    motor: Optional[MotorResponse] = None
 
 class EmployeeResponseShort(BaseModel):
     model_config = ConfigDict(from_attributes=True)
