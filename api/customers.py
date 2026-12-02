@@ -40,6 +40,7 @@ async def search_customers(
     full_name: Optional[str] = None,
     name: Optional[str] = None,
     phone: Optional[str] = None,
+    email: Optional[str] = None,
     limit: int = 10,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -47,7 +48,7 @@ async def search_customers(
     """
     Busca clientes por nombre completo (fname, lname), nombre de compañía (cname),
     correo electrónico o número de teléfono (Customer.phone o Contact.phone).
-    Soporta búsqueda combinada o específica mediante `q`, `full_name`, `name` y `phone`. (AUT-228, AUT-242)
+    Soporta búsqueda combinada o específica mediante `q`, `full_name`, `name`, `phone` y `email`. (AUT-228, AUT-242, AUT-252)
     """
     conditions = []
 
@@ -66,7 +67,7 @@ async def search_customers(
         ])
 
     # 2. Búsqueda numérica flexible en teléfonos
-    phone_input = (phone or (q if not name else "")).strip()
+    phone_input = (phone or (q if not name else "") or "").strip()
     clean_digits = re.sub(r"\D", "", phone_input)
     if clean_digits and len(clean_digits) >= 3:
         digits_term = f"%{clean_digits}%"
@@ -85,6 +86,12 @@ async def search_customers(
             Customer.phone.ilike(p_term),
             Customer.contacts.any(Contact.phone.ilike(p_term)),
         ])
+
+    # 3. Búsqueda por correo electrónico (AUT-252)
+    email_input = (email or "").strip()
+    if email_input and len(email_input) >= 3:
+        email_term = f"%{email_input.lower()}%"
+        conditions.append(Customer.email.ilike(email_term))
 
     if not conditions:
         return []
