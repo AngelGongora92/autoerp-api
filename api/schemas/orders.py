@@ -20,8 +20,12 @@ class OrderItemResponse(BaseModel):
     order_item_id: int
     order_id: int
     reason_id: Optional[int] = None
+    subtype_id: Optional[int] = None
     custom_description: Optional[str] = None
     notes: Optional[str] = None
+    details: Optional[str] = None
+    customer_comments: Optional[str] = None
+    internal_observations: Optional[str] = None
     priority_id: Optional[int] = None
     quantity: float = 1.0
     unit_price: Optional[float] = None

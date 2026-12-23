@@ -258,18 +258,54 @@ class CreateOrder(BaseModel):
     p_mileage: Optional[int] = None
     service_bay: Optional[str] = None
 
+class PriorityResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    priority_id: int
+    level: str
+
+class ServiceSubtypeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    subtype_id: int
+    company_id: int
+    name: str
+    is_active: bool = True
+    created_at: Optional[datetime] = None
+
+class ServiceSubtypeCreate(BaseModel):
+    name: str
+    is_active: Optional[bool] = True
+
+class ServiceSubtypeUpdate(BaseModel):
+    name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class ServiceReasonSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    reason_id: int
+    reason: str
+    duration_minutes: Optional[int] = 60
+    subtype_id: Optional[int] = None
+    is_active: Optional[bool] = True
+
 class OrderItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     order_item_id: int
     order_id: int
     reason_id: Optional[int] = None
+    subtype_id: Optional[int] = None
     custom_description: Optional[str] = None
     notes: Optional[str] = None
+    details: Optional[str] = None
+    customer_comments: Optional[str] = None
+    internal_observations: Optional[str] = None
     priority_id: Optional[int] = None
     quantity: float = 1.0
     unit_price: Optional[float] = None
     is_approved: Optional[bool] = False
     created_at: Optional[datetime] = None
+    reason: Optional[ServiceReasonSummary] = None
+    subtype: Optional[ServiceSubtypeResponse] = None
+    priority: Optional[PriorityResponse] = None
 
 class OrderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -580,19 +616,31 @@ class AppointmentStatusResponse(BaseModel):
     status_id: int
     status: str
 
-class AppointmentReasonResponse(BaseModel):
+class ServiceReasonResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     reason_id: int
+    company_id: Optional[int] = None
+    subtype_id: Optional[int] = None
     reason: str
     duration_minutes: Optional[int] = 60
+    is_active: bool = True
+    subtype: Optional[ServiceSubtypeResponse] = None
 
-class AppointmentReasonCreate(BaseModel):
+class ServiceReasonCreate(BaseModel):
     reason: str
     duration_minutes: Optional[int] = 60
+    subtype_id: Optional[int] = None
+    is_active: Optional[bool] = True
 
-class AppointmentReasonUpdate(BaseModel):
+class ServiceReasonUpdate(BaseModel):
     reason: Optional[str] = None
     duration_minutes: Optional[int] = None
+    subtype_id: Optional[int] = None
+    is_active: Optional[bool] = None
+
+AppointmentReasonResponse = ServiceReasonResponse
+AppointmentReasonCreate = ServiceReasonCreate
+AppointmentReasonUpdate = ServiceReasonUpdate
 
 
 # --- Esquemas para Horarios de Empleados ---

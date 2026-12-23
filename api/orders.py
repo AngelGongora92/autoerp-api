@@ -77,8 +77,10 @@ async def create_order(
                 order_item = OrderItem(
                     order_id=new_order.order_id,
                     reason_id=item.reason_id,
+                    subtype_id=item.reason.subtype_id if item.reason else None,
                     custom_description=None,
                     notes=item.notes,
+                    customer_comments=item.notes,
                     priority_id=new_order.priority_id or 2,
                     quantity=1.0,
                     unit_price=0.0,
@@ -212,6 +214,8 @@ async def get_order_by_id(
             joinedload(Order.advisor),
             joinedload(Order.mechanic),
             selectinload(Order.items).joinedload(OrderItem.reason),
+            selectinload(Order.items).joinedload(OrderItem.subtype),
+            selectinload(Order.items).joinedload(OrderItem.priority),
         )
         .where(Order.order_id == order_id, Order.company_id == current_user.company_id)
     )

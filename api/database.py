@@ -183,9 +183,13 @@ class OrderItem(Base):
 
     order_item_id = Column(Integer, primary_key=True, autoincrement=True)
     order_id = Column(Integer, ForeignKey('orders.order_id', ondelete='CASCADE'), nullable=False, index=True)
-    reason_id = Column(Integer, ForeignKey('appointment_reasons.reason_id', ondelete='SET NULL'), nullable=True)
+    reason_id = Column(Integer, ForeignKey('service_reasons.reason_id', ondelete='SET NULL'), nullable=True)
+    subtype_id = Column(Integer, ForeignKey('service_subtypes.subtype_id', ondelete='SET NULL'), nullable=True)
     custom_description = Column(String(256), nullable=True)
     notes = Column(Text, nullable=True)
+    details = Column(Text, nullable=True)
+    customer_comments = Column(Text, nullable=True)
+    internal_observations = Column(Text, nullable=True)
     priority_id = Column(Integer, ForeignKey('priority.priority_id', ondelete='SET NULL'), nullable=True)
     quantity = Column(Numeric(10, 2), nullable=False, server_default='1.0', default=1.0)
     unit_price = Column(Numeric(10, 2), nullable=True)
@@ -194,7 +198,8 @@ class OrderItem(Base):
 
     # Relationships
     order = relationship('Order', back_populates='items')
-    reason = relationship('AppointmentReason')
+    reason = relationship('ServiceReason')
+    subtype = relationship('ServiceSubtype')
     priority = relationship('Priority')
 
 
@@ -371,12 +376,12 @@ class AppointmentItem(Base):
 
     appointment_item_id = Column(Integer, primary_key=True, index=True)
     appointment_id = Column(Integer, ForeignKey('appointments.appointment_id', ondelete='CASCADE'), nullable=False, index=True)
-    reason_id = Column(Integer, ForeignKey('appointment_reasons.reason_id', ondelete='SET NULL'), nullable=True)
+    reason_id = Column(Integer, ForeignKey('service_reasons.reason_id', ondelete='SET NULL'), nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
 
     appointment = relationship('Appointment', back_populates='items')
-    reason = relationship('AppointmentReason', back_populates='appointment_items')
+    reason = relationship('ServiceReason', back_populates='appointment_items')
 
 
 class Appointment(Base):
@@ -430,13 +435,38 @@ class AppointmentStatus(Base):
     status_id = Column(Integer, primary_key=True)
     status = Column(String(64), unique=True, nullable=False)  # e.g., Scheduled, Completed, Canceled
 
-class AppointmentReason(Base):
-    __tablename__ = 'appointment_reasons'
-    reason_id = Column(Integer, primary_key=True)
-    reason = Column(String(128), unique=True, nullable=False)  # e.g., Maintenance, Repair, Inspection
-    duration_minutes = Column(Integer, default=60, server_default='60', nullable=False) # Duración estimada en minutos
+class ServiceSubtype(Base):
+    __tablename__ = 'service_subtypes'
+    subtype_id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    is_active = Column(Boolean, default=True, server_default='true', nullable=False)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('company_id', 'name', name='uq_service_subtypes_company_name'),
+    )
+
+
+class ServiceReason(Base):
+    __tablename__ = 'service_reasons'
+    reason_id = Column(Integer, primary_key=True)
+    company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
+    subtype_id = Column(Integer, ForeignKey('service_subtypes.subtype_id', ondelete='SET NULL'), nullable=True)
+    reason = Column(String(128), nullable=False)
+    duration_minutes = Column(Integer, default=60, server_default='60', nullable=False)  # Duración estimada en minutos
+    is_active = Column(Boolean, default=True, server_default='true', nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('company_id', 'reason', name='uq_service_reasons_company_reason'),
+    )
+
+    subtype = relationship('ServiceSubtype')
     appointment_items = relationship("AppointmentItem", back_populates="reason")
+
+
+# Alias de retrocompatibilidad para imports previos
+AppointmentReason = ServiceReason
 
 # --- Modelos para Horarios de Empleados ---
 

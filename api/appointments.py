@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import List, Optional, Union
 from sqlalchemy import select, func
-from api.database import get_db, Appointment, AppointmentItem, AppointmentReason, AppointmentStatus, Vehicle, Model, Customer, User, Company, CompanySettings, Employee, Order, OrderItem
+from api.database import get_db, Appointment, AppointmentItem, ServiceReason, AppointmentStatus, Vehicle, Model, Customer, User, Company, CompanySettings, Employee, Order, OrderItem
 from api.auth_deps import get_current_user
 from .schemas.appointments import (
     AppointmentCreate,
@@ -529,11 +529,20 @@ async def create_appointment(
 @router.get("/reasons/", response_model=List[AppointmentReasonResponse])
 async def get_appointment_reasons(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Obtiene todas las razones de citas disponibles.
+    Obtiene los motivos/servicios activos de la empresa del usuario actual.
     """
-    reasons = db.execute(select(AppointmentReason)).scalars().all()
+    reasons = db.execute(
+        select(ServiceReason)
+        .options(joinedload(ServiceReason.subtype))
+        .where(
+            ServiceReason.company_id == current_user.company_id,
+            ServiceReason.is_active == True,
+        )
+        .order_by(ServiceReason.reason_id)
+    ).scalars().unique().all()
     return reasons
 
 @router.post("/reasons/", response_model=AppointmentReasonResponse)
@@ -543,18 +552,26 @@ async def create_appointment_reason(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Crea un nuevo tipo o razón de cita.
+    Crea un nuevo motivo/servicio para la empresa del usuario actual.
     """
-    existing = db.execute(select(AppointmentReason).where(AppointmentReason.reason == reason_data.reason)).scalar_one_or_none()
+    existing = db.execute(
+        select(ServiceReason).where(
+            ServiceReason.company_id == current_user.company_id,
+            func.lower(ServiceReason.reason) == reason_data.reason.strip().lower(),
+        )
+    ).scalar_one_or_none()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ya existe un tipo de cita con ese nombre."
         )
     
-    new_reason = AppointmentReason(
-        reason=reason_data.reason,
-        duration_minutes=reason_data.duration_minutes or 60
+    new_reason = ServiceReason(
+        company_id=current_user.company_id,
+        reason=reason_data.reason.strip(),
+        duration_minutes=reason_data.duration_minutes or 60,
+        subtype_id=reason_data.subtype_id,
+        is_active=True if reason_data.is_active is None else reason_data.is_active,
     )
     db.add(new_reason)
     db.commit()
@@ -569,9 +586,14 @@ async def update_appointment_reason(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Actualiza un tipo de cita existente.
+    Actualiza un motivo/servicio existente de la empresa.
     """
-    reason_obj = db.get(AppointmentReason, reason_id)
+    reason_obj = db.scalar(
+        select(ServiceReason).where(
+            ServiceReason.reason_id == reason_id,
+            ServiceReason.company_id == current_user.company_id,
+        )
+    )
     if not reason_obj:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -579,9 +601,13 @@ async def update_appointment_reason(
         )
     
     if reason_data.reason is not None:
-        reason_obj.reason = reason_data.reason
+        reason_obj.reason = reason_data.reason.strip()
     if reason_data.duration_minutes is not None:
         reason_obj.duration_minutes = reason_data.duration_minutes
+    if "subtype_id" in reason_data.model_dump(exclude_unset=True):
+        reason_obj.subtype_id = reason_data.subtype_id
+    if reason_data.is_active is not None:
+        reason_obj.is_active = reason_data.is_active
         
     db.commit()
     db.refresh(reason_obj)
@@ -594,9 +620,14 @@ async def delete_appointment_reason(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Elimina un tipo de cita.
+    Elimina un motivo/servicio de la empresa.
     """
-    reason_obj = db.get(AppointmentReason, reason_id)
+    reason_obj = db.scalar(
+        select(ServiceReason).where(
+            ServiceReason.reason_id == reason_id,
+            ServiceReason.company_id == current_user.company_id,
+        )
+    )
     if not reason_obj:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -620,8 +651,14 @@ async def get_public_appointment_config(
     """
     company, settings = check_public_portal_enabled(company_id, db)
     reasons = db.scalars(
-        select(AppointmentReason).order_by(AppointmentReason.reason_id)
-    ).all()
+        select(ServiceReason)
+        .options(joinedload(ServiceReason.subtype))
+        .where(
+            ServiceReason.company_id == company_id,
+            ServiceReason.is_active == True,
+        )
+        .order_by(ServiceReason.reason_id)
+    ).unique().all()
 
     allowed_days = settings.allowed_days if settings.allowed_days is not None else [0, 1, 2, 3, 4, 5]
     return PublicAppointmentConfigResponse(
@@ -670,7 +707,11 @@ async def create_public_appointment(
         )
 
     reasons = db.scalars(
-        select(AppointmentReason).where(AppointmentReason.reason_id.in_(payload.reason_ids))
+        select(ServiceReason).where(
+            ServiceReason.reason_id.in_(payload.reason_ids),
+            ServiceReason.company_id == payload.company_id,
+            ServiceReason.is_active == True,
+        )
     ).all()
     if len(reasons) != len(set(payload.reason_ids)):
         raise HTTPException(
