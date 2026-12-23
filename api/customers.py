@@ -109,6 +109,32 @@ async def search_customers(
     return customers
 
 
+def _normalize_customer_identity(
+    is_company: Optional[bool],
+    cname: Optional[str],
+    fname: Optional[str],
+    lname: Optional[str],
+):
+    """Normaliza y valida los campos de identidad del cliente según is_company."""
+    if bool(is_company):
+        clean_cname = (cname or "").strip() or None
+        if not clean_cname:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El nombre de la empresa es obligatorio cuando el cliente es empresa.",
+            )
+        return True, clean_cname, None, None
+
+    clean_fname = (fname or "").strip() or None
+    clean_lname = (lname or "").strip() or None
+    if not clean_fname or not clean_lname:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El nombre y apellido son obligatorios cuando el cliente es persona física.",
+        )
+    return False, None, clean_fname, clean_lname
+
+
 @router.post("/", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
 async def create_customer(
     customer_data: CustomerCreate,
@@ -131,12 +157,19 @@ async def create_customer(
             detail="El email ya está en uso en este taller."
         )
 
+    is_company, clean_cname, clean_fname, clean_lname = _normalize_customer_identity(
+        customer_data.is_company,
+        customer_data.cname,
+        customer_data.fname,
+        customer_data.lname,
+    )
+
     # 2. Preparar los datos del nuevo customer
     new_customer = Customer(
-        is_company=customer_data.is_company,
-        cname=customer_data.cname,
-        fname=customer_data.fname,
-        lname=customer_data.lname,
+        is_company=is_company,
+        cname=clean_cname,
+        fname=clean_fname,
+        lname=clean_lname,
         address1=customer_data.address1,
         address2=customer_data.address2,
         email=customer_data.email,
@@ -194,6 +227,22 @@ async def update_customer(
     
     # Convertir el modelo Pydantic a un diccionario, excluyendo campos no enviados
     update_data = customer_data.model_dump(exclude_unset=True)
+
+    if any(k in update_data for k in ("is_company", "cname", "fname", "lname")):
+        target_is_company = update_data.get("is_company", customer.is_company)
+        target_cname = update_data.get("cname", customer.cname)
+        target_fname = update_data.get("fname", customer.fname)
+        target_lname = update_data.get("lname", customer.lname)
+        is_company, clean_cname, clean_fname, clean_lname = _normalize_customer_identity(
+            target_is_company,
+            target_cname,
+            target_fname,
+            target_lname,
+        )
+        update_data["is_company"] = is_company
+        update_data["cname"] = clean_cname
+        update_data["fname"] = clean_fname
+        update_data["lname"] = clean_lname
 
     for key, value in update_data.items():
         setattr(customer, key, value)
