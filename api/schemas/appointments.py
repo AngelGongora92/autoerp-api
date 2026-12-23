@@ -134,7 +134,8 @@ class PublicVehicleTempData(BaseModel):
 class PublicAppointmentCreate(BaseModel):
     company_id: int
     appointment_date: datetime
-    reason_ids: List[int]
+    reason_ids: Optional[List[int]] = None
+    items: Optional[List[AppointmentItemCreate]] = None
     temp_fname: str
     temp_lname: str
     temp_cname: Optional[str] = None
@@ -150,6 +151,7 @@ class PublicAppointmentConfigResponse(BaseModel):
     public_portal_enabled: bool
     allowed_days: List[int]
     slot_duration_minutes: int
+    max_appointment_reasons: int = 6
     reasons: List[AppointmentReasonResponse]
 
 

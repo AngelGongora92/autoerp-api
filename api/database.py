@@ -439,20 +439,22 @@ class ServiceSubtype(Base):
     __tablename__ = 'service_subtypes'
     subtype_id = Column(Integer, primary_key=True)
     company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
+    reason_id = Column(Integer, ForeignKey('service_reasons.reason_id', ondelete='CASCADE'), nullable=False, index=True)
     name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True, server_default='true', nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
-        UniqueConstraint('company_id', 'name', name='uq_service_subtypes_company_name'),
+        UniqueConstraint('reason_id', 'name', name='uq_service_subtypes_reason_name'),
     )
+
+    reason = relationship('ServiceReason', back_populates='subtypes')
 
 
 class ServiceReason(Base):
     __tablename__ = 'service_reasons'
     reason_id = Column(Integer, primary_key=True)
     company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
-    subtype_id = Column(Integer, ForeignKey('service_subtypes.subtype_id', ondelete='SET NULL'), nullable=True)
     reason = Column(String(128), nullable=False)
     duration_minutes = Column(Integer, default=60, server_default='60', nullable=False)  # Duración estimada en minutos
     is_active = Column(Boolean, default=True, server_default='true', nullable=False)
@@ -461,7 +463,7 @@ class ServiceReason(Base):
         UniqueConstraint('company_id', 'reason', name='uq_service_reasons_company_reason'),
     )
 
-    subtype = relationship('ServiceSubtype')
+    subtypes = relationship('ServiceSubtype', back_populates='reason', cascade='all, delete-orphan')
     appointment_items = relationship("AppointmentItem", back_populates="reason")
 
 
@@ -511,6 +513,7 @@ class CompanySettings(Base):
     slot_duration_minutes = Column(Integer, default=30, server_default='30', nullable=True)
     allowed_days = Column(JSONB, nullable=True, server_default='[0, 1, 2, 3, 4, 5]')
     public_portal_enabled = Column(Boolean, default=False, server_default='false', nullable=False)
+    max_appointment_reasons = Column(Integer, default=6, server_default='6', nullable=False)
 
 
 

@@ -77,7 +77,7 @@ async def create_order(
                 order_item = OrderItem(
                     order_id=new_order.order_id,
                     reason_id=item.reason_id,
-                    subtype_id=item.reason.subtype_id if item.reason else None,
+                    subtype_id=None,
                     custom_description=None,
                     notes=item.notes,
                     customer_comments=item.notes,
