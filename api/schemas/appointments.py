@@ -91,19 +91,33 @@ class AppointmentStatusResponse(BaseModel):
     status_id: int
     status: str
 
+class ServiceSubtypeShort(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    subtype_id: int
+    name: str
+    is_active: bool = True
+
 class AppointmentReasonResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     reason_id: int
+    company_id: Optional[int] = None
+    subtype_id: Optional[int] = None
     reason: str
     duration_minutes: Optional[int] = 60
+    is_active: bool = True
+    subtype: Optional[ServiceSubtypeShort] = None
 
 class AppointmentReasonCreate(BaseModel):
     reason: str
     duration_minutes: Optional[int] = 60
+    subtype_id: Optional[int] = None
+    is_active: Optional[bool] = True
 
 class AppointmentReasonUpdate(BaseModel):
     reason: Optional[str] = None
     duration_minutes: Optional[int] = None
+    subtype_id: Optional[int] = None
+    is_active: Optional[bool] = None
 
 
 # --- Esquemas para Portal Público de Citas (AUT-245) ---

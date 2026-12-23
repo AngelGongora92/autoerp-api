@@ -16,6 +16,7 @@ from api import vehicles as vehicles_router # Importa el router de vehículos
 from api import appointments as appointments_router # Importa el router de citas
 from api import schedules as schedules_router # Importa el router de horarios
 from api import settings as settings_router # Importa el router de configuración
+from api import service_catalog as service_catalog_router # Catálogo de motivos y subtipos
 from api import whatsapp as whatsapp_router # Importa el router de WhatsApp
 from api import websocket as websocket_router # Importa el router de WebSockets
 
@@ -88,6 +89,8 @@ app.include_router(vehicles_router.router, prefix="/vehicles", tags=["Vehículos
 app.include_router(appointments_router.router, prefix="/appointments", tags=["Citas"])
 app.include_router(schedules_router.router, prefix="/schedules", tags=["Horarios"])
 app.include_router(settings_router.router, prefix="/settings", tags=["Configuración"])
+app.include_router(service_catalog_router.reasons_router, prefix="/service-reasons", tags=["Catálogo de Servicios"])
+app.include_router(service_catalog_router.subtypes_router, prefix="/service-subtypes", tags=["Subtipos de Servicios"])
 app.include_router(whatsapp_router.router, prefix="/whatsapp", tags=["WhatsApp"])
 app.include_router(websocket_router.router)
 
