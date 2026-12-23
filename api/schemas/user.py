@@ -267,15 +267,18 @@ class ServiceSubtypeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     subtype_id: int
     company_id: int
+    reason_id: int
     name: str
     is_active: bool = True
     created_at: Optional[datetime] = None
 
 class ServiceSubtypeCreate(BaseModel):
+    reason_id: int
     name: str
     is_active: Optional[bool] = True
 
 class ServiceSubtypeUpdate(BaseModel):
+    reason_id: Optional[int] = None
     name: Optional[str] = None
     is_active: Optional[bool] = None
 
@@ -284,7 +287,6 @@ class ServiceReasonSummary(BaseModel):
     reason_id: int
     reason: str
     duration_minutes: Optional[int] = 60
-    subtype_id: Optional[int] = None
     is_active: Optional[bool] = True
 
 class OrderItemResponse(BaseModel):
@@ -620,22 +622,19 @@ class ServiceReasonResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     reason_id: int
     company_id: Optional[int] = None
-    subtype_id: Optional[int] = None
     reason: str
     duration_minutes: Optional[int] = 60
     is_active: bool = True
-    subtype: Optional[ServiceSubtypeResponse] = None
+    subtypes: List[ServiceSubtypeResponse] = []
 
 class ServiceReasonCreate(BaseModel):
     reason: str
     duration_minutes: Optional[int] = 60
-    subtype_id: Optional[int] = None
     is_active: Optional[bool] = True
 
 class ServiceReasonUpdate(BaseModel):
     reason: Optional[str] = None
     duration_minutes: Optional[int] = None
-    subtype_id: Optional[int] = None
     is_active: Optional[bool] = None
 
 AppointmentReasonResponse = ServiceReasonResponse

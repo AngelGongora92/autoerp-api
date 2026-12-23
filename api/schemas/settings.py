@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import time
 from typing import Optional, List
 
@@ -17,6 +17,7 @@ class CompanySettingsBase(BaseModel):
     slot_duration_minutes: Optional[int] = 30
     allowed_days: Optional[List[int]] = [0, 1, 2, 3, 4, 5]
     public_portal_enabled: Optional[bool] = False
+    max_appointment_reasons: Optional[int] = Field(default=6, ge=1, le=50)
 
 class CompanySettingsUpdate(CompanySettingsBase):
     pass
@@ -33,3 +34,4 @@ class AppointmentConfigSchema(BaseModel):
     slot_duration_minutes: Optional[int] = 30
     allowed_days: Optional[List[int]] = [0, 1, 2, 3, 4, 5]
     public_portal_enabled: Optional[bool] = False
+    max_appointment_reasons: Optional[int] = Field(default=6, ge=1, le=50)

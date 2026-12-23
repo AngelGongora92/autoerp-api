@@ -430,6 +430,16 @@ async def create_appointment(
 
     # 1. Configuración de citas y duración
     settings = db.query(CompanySettings).filter(CompanySettings.id == 1).first()
+    max_reasons = getattr(settings, 'max_appointment_reasons', 6) or 6
+    requested_items = appointment_data.items if appointment_data.items else (
+        [{"reason_id": rid, "notes": None} for rid in appointment_data.reason_ids] if appointment_data.reason_ids else []
+    )
+    if len(requested_items) > max_reasons:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No puedes agregar más de {max_reasons} motivos por cita."
+        )
+
     default_duration = getattr(settings, 'slot_duration_minutes', 30) or 30
     duration_minutes = appointment_data.duration_minutes or default_duration
 
@@ -536,7 +546,7 @@ async def get_appointment_reasons(
     """
     reasons = db.execute(
         select(ServiceReason)
-        .options(joinedload(ServiceReason.subtype))
+        .options(joinedload(ServiceReason.subtypes))
         .where(
             ServiceReason.company_id == current_user.company_id,
             ServiceReason.is_active == True,
@@ -570,7 +580,6 @@ async def create_appointment_reason(
         company_id=current_user.company_id,
         reason=reason_data.reason.strip(),
         duration_minutes=reason_data.duration_minutes or 60,
-        subtype_id=reason_data.subtype_id,
         is_active=True if reason_data.is_active is None else reason_data.is_active,
     )
     db.add(new_reason)
@@ -604,8 +613,6 @@ async def update_appointment_reason(
         reason_obj.reason = reason_data.reason.strip()
     if reason_data.duration_minutes is not None:
         reason_obj.duration_minutes = reason_data.duration_minutes
-    if "subtype_id" in reason_data.model_dump(exclude_unset=True):
-        reason_obj.subtype_id = reason_data.subtype_id
     if reason_data.is_active is not None:
         reason_obj.is_active = reason_data.is_active
         
@@ -652,7 +659,7 @@ async def get_public_appointment_config(
     company, settings = check_public_portal_enabled(company_id, db)
     reasons = db.scalars(
         select(ServiceReason)
-        .options(joinedload(ServiceReason.subtype))
+        .options(joinedload(ServiceReason.subtypes))
         .where(
             ServiceReason.company_id == company_id,
             ServiceReason.is_active == True,
@@ -667,6 +674,7 @@ async def get_public_appointment_config(
         public_portal_enabled=True,
         allowed_days=allowed_days,
         slot_duration_minutes=settings.slot_duration_minutes or 30,
+        max_appointment_reasons=getattr(settings, 'max_appointment_reasons', 6) or 6,
         reasons=reasons,
     )
 
@@ -700,20 +708,38 @@ async def create_public_appointment(
     """
     company, settings = check_public_portal_enabled(payload.company_id, db)
 
-    if not payload.reason_ids:
+    raw_items = []
+    if payload.items:
+        raw_items = [
+            {"reason_id": itm.reason_id, "notes": (itm.notes.strip() or None) if isinstance(itm.notes, str) else None}
+            for itm in payload.items
+        ]
+    elif payload.reason_ids:
+        raw_items = [{"reason_id": rid, "notes": None} for rid in payload.reason_ids]
+
+    if not raw_items:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Debes seleccionar al menos un motivo o servicio."
         )
 
+    max_reasons = getattr(settings, 'max_appointment_reasons', 6) or 6
+    if len(raw_items) > max_reasons:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No puedes agregar más de {max_reasons} motivos por cita."
+        )
+
+    unique_reason_ids = list({itm["reason_id"] for itm in raw_items})
     reasons = db.scalars(
         select(ServiceReason).where(
-            ServiceReason.reason_id.in_(payload.reason_ids),
+            ServiceReason.reason_id.in_(unique_reason_ids),
             ServiceReason.company_id == payload.company_id,
             ServiceReason.is_active == True,
         )
     ).all()
-    if len(reasons) != len(set(payload.reason_ids)):
+    reasons_by_id = {r.reason_id: r for r in reasons}
+    if len(reasons_by_id) != len(unique_reason_ids):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uno o más motivos seleccionados no son válidos."
@@ -755,7 +781,7 @@ async def create_public_appointment(
             detail=f"La hora de la cita debe ser anterior a las {settings.appointment_end_time.strftime('%H:%M')}."
         )
 
-    reasons_duration = sum((r.duration_minutes or 0) for r in reasons)
+    reasons_duration = sum((reasons_by_id[itm["reason_id"]].duration_minutes or 0) for itm in raw_items)
     duration_minutes = reasons_duration if reasons_duration > 0 else (settings.slot_duration_minutes or 30)
 
     final_assigned_to = get_least_busy_available_advisor(
@@ -783,7 +809,7 @@ async def create_public_appointment(
         temp_email=payload.temp_email.strip(),
         temp_vehicle_data=payload.temp_vehicle_data.model_dump(),
         notes=payload.notes.strip() if payload.notes else None,
-        items=[AppointmentItem(reason_id=rid, notes=None) for rid in payload.reason_ids],
+        items=[AppointmentItem(reason_id=itm["reason_id"], notes=itm["notes"]) for itm in raw_items],
     )
 
     db.add(new_appointment)

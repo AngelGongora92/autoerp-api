@@ -62,7 +62,8 @@ def get_appointment_config(
         appointment_end_time=settings.appointment_end_time,
         slot_duration_minutes=settings.slot_duration_minutes,
         allowed_days=settings.allowed_days,
-        public_portal_enabled=bool(getattr(settings, 'public_portal_enabled', False))
+        public_portal_enabled=bool(getattr(settings, 'public_portal_enabled', False)),
+        max_appointment_reasons=getattr(settings, 'max_appointment_reasons', 6) or 6
     )
 
 @router.put("/appointment-config", response_model=AppointmentConfigSchema)
@@ -87,5 +88,6 @@ def update_appointment_config(
         appointment_end_time=settings.appointment_end_time,
         slot_duration_minutes=settings.slot_duration_minutes,
         allowed_days=settings.allowed_days,
-        public_portal_enabled=bool(getattr(settings, 'public_portal_enabled', False))
+        public_portal_enabled=bool(getattr(settings, 'public_portal_enabled', False)),
+        max_appointment_reasons=getattr(settings, 'max_appointment_reasons', 6) or 6
     )

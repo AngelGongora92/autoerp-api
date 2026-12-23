@@ -18,21 +18,19 @@ reasons_router = APIRouter()
 subtypes_router = APIRouter()
 
 
-def _validate_subtype_for_company(db: Session, subtype_id: Optional[int], company_id: int) -> Optional[int]:
-    if subtype_id is None:
-        return None
-    subtype = db.scalar(
-        select(ServiceSubtype).where(
-            ServiceSubtype.subtype_id == subtype_id,
-            ServiceSubtype.company_id == company_id,
+def _validate_reason_for_company(db: Session, reason_id: int, company_id: int) -> int:
+    reason_obj = db.scalar(
+        select(ServiceReason).where(
+            ServiceReason.reason_id == reason_id,
+            ServiceReason.company_id == company_id,
         )
     )
-    if not subtype:
+    if not reason_obj:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El subtipo seleccionado no existe o no pertenece a la empresa.",
+            detail="El motivo padre seleccionado no existe o no pertenece a la empresa.",
         )
-    return subtype.subtype_id
+    return reason_obj.reason_id
 
 
 # --- Service Reasons (Catálogo por Tenant) ---
@@ -45,7 +43,7 @@ async def list_service_reasons(
 ):
     stmt = (
         select(ServiceReason)
-        .options(joinedload(ServiceReason.subtype))
+        .options(joinedload(ServiceReason.subtypes))
         .where(ServiceReason.company_id == current_user.company_id)
     )
     if not include_inactive:
@@ -76,12 +74,10 @@ async def create_service_reason(
             detail="Ya existe un motivo/servicio con ese nombre en tu taller.",
         )
 
-    validated_subtype_id = _validate_subtype_for_company(db, payload.subtype_id, current_user.company_id)
     new_reason = ServiceReason(
         company_id=current_user.company_id,
         reason=clean_reason,
         duration_minutes=payload.duration_minutes or 60,
-        subtype_id=validated_subtype_id,
         is_active=True if payload.is_active is None else payload.is_active,
     )
     db.add(new_reason)
@@ -89,7 +85,7 @@ async def create_service_reason(
     db.refresh(new_reason)
     return db.scalar(
         select(ServiceReason)
-        .options(joinedload(ServiceReason.subtype))
+        .options(joinedload(ServiceReason.subtypes))
         .where(ServiceReason.reason_id == new_reason.reason_id)
     )
 
@@ -131,15 +127,13 @@ async def update_service_reason(
 
     if "duration_minutes" in data and data["duration_minutes"] is not None:
         reason_obj.duration_minutes = data["duration_minutes"]
-    if "subtype_id" in data:
-        reason_obj.subtype_id = _validate_subtype_for_company(db, data["subtype_id"], current_user.company_id)
     if "is_active" in data and data["is_active"] is not None:
         reason_obj.is_active = data["is_active"]
 
     db.commit()
     return db.scalar(
         select(ServiceReason)
-        .options(joinedload(ServiceReason.subtype))
+        .options(joinedload(ServiceReason.subtypes))
         .where(ServiceReason.reason_id == reason_id)
     )
 
@@ -163,15 +157,18 @@ async def delete_service_reason(
     return {"message": "Motivo/servicio eliminado exitosamente."}
 
 
-# --- Service Subtypes (Catálogo por Tenant) ---
+# --- Service Subtypes (Catálogo por Tenant, dependientes 1:N de ServiceReason) ---
 
 @subtypes_router.get("/", response_model=List[ServiceSubtypeResponse])
 async def list_service_subtypes(
+    reason_id: Optional[int] = None,
     include_inactive: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     stmt = select(ServiceSubtype).where(ServiceSubtype.company_id == current_user.company_id)
+    if reason_id is not None:
+        stmt = stmt.where(ServiceSubtype.reason_id == reason_id)
     if not include_inactive:
         stmt = stmt.where(ServiceSubtype.is_active == True)
     stmt = stmt.order_by(ServiceSubtype.subtype_id)
@@ -188,20 +185,23 @@ async def create_service_subtype(
     if not clean_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El nombre del subtipo es obligatorio.")
 
+    validated_reason_id = _validate_reason_for_company(db, payload.reason_id, current_user.company_id)
+
     existing = db.scalar(
         select(ServiceSubtype).where(
-            ServiceSubtype.company_id == current_user.company_id,
+            ServiceSubtype.reason_id == validated_reason_id,
             func.lower(ServiceSubtype.name) == clean_name.lower(),
         )
     )
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Ya existe un subtipo con ese nombre en tu taller.",
+            detail="Ya existe un subtipo con ese nombre para este motivo.",
         )
 
     subtype = ServiceSubtype(
         company_id=current_user.company_id,
+        reason_id=validated_reason_id,
         name=clean_name,
         is_active=True if payload.is_active is None else payload.is_active,
     )
@@ -228,23 +228,33 @@ async def update_service_subtype(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subtipo no encontrado.")
 
     data = payload.model_dump(exclude_unset=True)
+    target_reason_id = subtype.reason_id
+    if "reason_id" in data and data["reason_id"] is not None:
+        target_reason_id = _validate_reason_for_company(db, data["reason_id"], current_user.company_id)
+
+    target_name = subtype.name
     if "name" in data and data["name"] is not None:
         clean_name = data["name"].strip()
         if not clean_name:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El nombre no puede estar vacío.")
+        target_name = clean_name
+
+    if "name" in data or "reason_id" in data:
         dup = db.scalar(
             select(ServiceSubtype).where(
-                ServiceSubtype.company_id == current_user.company_id,
-                func.lower(ServiceSubtype.name) == clean_name.lower(),
+                ServiceSubtype.reason_id == target_reason_id,
+                func.lower(ServiceSubtype.name) == target_name.lower(),
                 ServiceSubtype.subtype_id != subtype_id,
             )
         )
         if dup:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Ya existe otro subtipo con ese nombre en tu taller.",
+                detail="Ya existe otro subtipo con ese nombre para este motivo.",
             )
-        subtype.name = clean_name
+        subtype.reason_id = target_reason_id
+        subtype.name = target_name
+
     if "is_active" in data and data["is_active"] is not None:
         subtype.is_active = data["is_active"]
 
