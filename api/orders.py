@@ -3,13 +3,78 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from sqlalchemy import select, func
 import math
-from .database import get_db, Order, OrderExtraItems, OrderExtraInfo, BodyworkDetailTypes, BodyworkDetails, OrderInventoryData, User, Vehicle, Model, Customer, Appointment, AppointmentStatus, OrderItem, InventoryTypes, InventoryItems
+from .database import get_db, Order, OrderExtraItems, OrderExtraInfo, BodyworkDetailTypes, BodyworkDetails, OrderInventoryData, User, Vehicle, Model, Customer, Appointment, AppointmentStatus, OrderItem, InventoryTypes, InventoryItems, ServiceReason, ServiceSubtype
 from sqlalchemy.orm import joinedload, selectinload
-from .schemas.user import CreateOrder, OrderResponse, OrderResponseNested, OrderUpdate, OrderExtraItemsResponse, OrderExtraInfoCreate, OrderExtraInfoResponse, BodyworkDetailTypesResponse, BodyworkDetailTypesCreate, BodyworkDetailsResponse, BodyworkDetailsCreate, BodyworkDetailTypesUpdate, BodyworkDetailsUpdate, InventoryTypesResponse, InventoryTypesCreate, InventoryItemsCreate, InventoryItemsResponse, InventoryItemsByTypeResponse, InventoryItemReorder, OrderInventoryDataCreate, OrderInventoryDataResponse, InventoryTypesReorder, InventoryTypesUpdate, InventoryItemsUpdate, OrdersPaginatedResponse
+from .schemas.user import CreateOrder, OrderResponse, OrderResponseNested, OrderUpdate, OrderExtraItemsResponse, OrderExtraInfoCreate, OrderExtraInfoResponse, BodyworkDetailTypesResponse, BodyworkDetailTypesCreate, BodyworkDetailsResponse, BodyworkDetailsCreate, BodyworkDetailTypesUpdate, BodyworkDetailsUpdate, InventoryTypesResponse, InventoryTypesCreate, InventoryItemsCreate, InventoryItemsResponse, InventoryItemsByTypeResponse, InventoryItemReorder, OrderInventoryDataCreate, OrderInventoryDataResponse, InventoryTypesReorder, InventoryTypesUpdate, InventoryItemsUpdate, OrdersPaginatedResponse, OrderItemCreate, OrderItemResponse
 from api.auth_deps import get_current_user
 
 router = APIRouter()
 
+
+
+def _build_validated_order_items(
+    db: Session,
+    order_id: int,
+    company_id: int,
+    items_input: List[OrderItemCreate],
+    default_priority_id: Optional[int] = 2,
+) -> List[OrderItem]:
+    """Valida motivos y subtipos contra el tenant y construye las instancias OrderItem."""
+    if not items_input:
+        return []
+
+    reason_ids = list({itm.reason_id for itm in items_input})
+    reasons = db.scalars(
+        select(ServiceReason).where(
+            ServiceReason.reason_id.in_(reason_ids),
+            ServiceReason.company_id == company_id,
+        )
+    ).all()
+    valid_reason_ids = {r.reason_id for r in reasons}
+    if len(valid_reason_ids) != len(reason_ids):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uno o más motivos seleccionados no pertenecen a la empresa.",
+        )
+
+    subtype_ids = list({itm.subtype_id for itm in items_input if itm.subtype_id is not None})
+    subtypes_by_id = {}
+    if subtype_ids:
+        subtypes = db.scalars(
+            select(ServiceSubtype).where(
+                ServiceSubtype.subtype_id.in_(subtype_ids),
+                ServiceSubtype.company_id == company_id,
+            )
+        ).all()
+        subtypes_by_id = {s.subtype_id: s for s in subtypes}
+
+    built_items: List[OrderItem] = []
+    for itm in items_input:
+        if itm.subtype_id is not None:
+            st = subtypes_by_id.get(itm.subtype_id)
+            if not st or st.reason_id != itm.reason_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="El subtipo seleccionado no corresponde al motivo elegido.",
+                )
+        cust_comments = (itm.customer_comments or "").strip() or None
+        internal_obs = (itm.internal_observations or "").strip() or None
+        built_items.append(
+            OrderItem(
+                order_id=order_id,
+                reason_id=itm.reason_id,
+                subtype_id=itm.subtype_id,
+                custom_description=None,
+                notes=cust_comments,
+                customer_comments=cust_comments,
+                internal_observations=internal_obs,
+                priority_id=itm.priority_id or default_priority_id or 2,
+                quantity=1.0,
+                unit_price=0.0,
+                is_approved=False,
+            )
+        )
+    return built_items
 
 
 @router.post("/", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
@@ -20,10 +85,11 @@ async def create_order(
 ):
     """
     Crea una nueva orden en la base de datos.
-    Si se proporciona appointment_id, asocia la cita, la marca como 'atendida' (status_id=4)
-    y traslada los items de la cita a order_items.
+    Si se envían 'items', los valida y persiste en order_items.
+    Si no se envían 'items' y se proporciona appointment_id, traslada los items de la cita.
     """
     order_dict = order_data.model_dump()
+    items_input_raw = order_dict.pop("items", None)
     appointment_id = order_dict.get("appointment_id")
 
     appointment = None
@@ -45,6 +111,17 @@ async def create_order(
 
     db.add(new_order)
     db.flush()
+
+    if items_input_raw is not None:
+        parsed_items = order_data.items or []
+        for oi in _build_validated_order_items(
+            db,
+            new_order.order_id,
+            current_user.company_id,
+            parsed_items,
+            new_order.priority_id or 2,
+        ):
+            db.add(oi)
 
     if appointment:
         # 1. Asegurar status 'atendida'
@@ -71,8 +148,8 @@ async def create_order(
         if not appointment.vehicle_id and new_order.vehicle_id:
             appointment.vehicle_id = new_order.vehicle_id
 
-        # 2. Copiar items de la cita a order_items si no existen items previos
-        if appointment.items:
+        # 2. Copiar items de la cita a order_items solo si el frontend no envió items explícitos
+        if items_input_raw is None and appointment.items:
             for item in appointment.items:
                 order_item = OrderItem(
                     order_id=new_order.order_id,
@@ -92,6 +169,52 @@ async def create_order(
     db.refresh(new_order)
 
     return new_order
+
+
+@router.put("/{order_id}/items", response_model=List[OrderItemResponse])
+async def sync_order_items(
+    order_id: int,
+    items: List[OrderItemCreate],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Reemplaza/sincroniza los motivos de servicio (order_items) de una orden existente.
+    """
+    order = db.scalar(
+        select(Order).where(
+            Order.order_id == order_id,
+            Order.company_id == current_user.company_id,
+        )
+    )
+    if not order:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Orden no encontrada o acceso denegado.",
+        )
+
+    built_items = _build_validated_order_items(
+        db,
+        order_id,
+        current_user.company_id,
+        items,
+        order.priority_id or 2,
+    )
+    db.query(OrderItem).filter(OrderItem.order_id == order_id).delete()
+    for oi in built_items:
+        db.add(oi)
+    db.commit()
+
+    return db.scalars(
+        select(OrderItem)
+        .options(
+            joinedload(OrderItem.reason),
+            joinedload(OrderItem.subtype),
+            joinedload(OrderItem.priority),
+        )
+        .where(OrderItem.order_id == order_id)
+        .order_by(OrderItem.order_item_id)
+    ).all()
 
 @router.patch("/{order_id}", response_model=OrderResponse)
 async def update_order(
