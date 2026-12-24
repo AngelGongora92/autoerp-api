@@ -241,6 +241,13 @@ class VehicleTypeCreate(BaseModel):
 
 # --- Esquemas para Órdenes ---
 
+class OrderItemCreate(BaseModel):
+    reason_id: int
+    subtype_id: Optional[int] = None
+    customer_comments: Optional[str] = None
+    internal_observations: Optional[str] = None
+    priority_id: Optional[int] = None
+
 class CreateOrder(BaseModel):
     c_order_id: str
     order_date: datetime
@@ -257,6 +264,7 @@ class CreateOrder(BaseModel):
     c_mileage: Optional[int] = None
     p_mileage: Optional[int] = None
     service_bay: Optional[str] = None
+    items: Optional[List[OrderItemCreate]] = None
 
 class PriorityResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
