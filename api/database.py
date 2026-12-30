@@ -190,6 +190,7 @@ class OrderItem(Base):
     details = Column(Text, nullable=True)
     customer_comments = Column(Text, nullable=True)
     internal_observations = Column(Text, nullable=True)
+    questionnaire_answers = Column(JSONB, nullable=True)
     priority_id = Column(Integer, ForeignKey('priority.priority_id', ondelete='SET NULL'), nullable=True)
     quantity = Column(Numeric(10, 2), nullable=False, server_default='1.0', default=1.0)
     unit_price = Column(Numeric(10, 2), nullable=True)
@@ -441,6 +442,7 @@ class ServiceSubtype(Base):
     company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
     reason_id = Column(Integer, ForeignKey('service_reasons.reason_id', ondelete='CASCADE'), nullable=False, index=True)
     name = Column(String(100), nullable=False)
+    has_questionnaire = Column(Boolean, default=False, server_default='false', nullable=False)
     is_active = Column(Boolean, default=True, server_default='true', nullable=False)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
 
@@ -449,6 +451,28 @@ class ServiceSubtype(Base):
     )
 
     reason = relationship('ServiceReason', back_populates='subtypes')
+    questions = relationship(
+        'ServiceSubtypeQuestion',
+        back_populates='subtype',
+        cascade='all, delete-orphan',
+        order_by='ServiceSubtypeQuestion.position',
+    )
+
+
+class ServiceSubtypeQuestion(Base):
+    __tablename__ = 'service_subtype_questions'
+    question_id = Column(Integer, primary_key=True)
+    subtype_id = Column(Integer, ForeignKey('service_subtypes.subtype_id', ondelete='CASCADE'), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
+    label = Column(String(255), nullable=False)
+    input_type = Column(String(50), nullable=False)  # checkbox, text, textarea, numeric, slider
+    position = Column(Integer, nullable=False, default=0, server_default='0')
+    description = Column(Text, nullable=True)
+    picture_upload = Column(Boolean, nullable=False, default=False, server_default='false')
+    is_mandatory = Column(Boolean, nullable=False, default=False, server_default='false')
+    is_active = Column(Boolean, nullable=False, default=True, server_default='true')
+
+    subtype = relationship('ServiceSubtype', back_populates='questions')
 
 
 class ServiceReason(Base):
@@ -457,6 +481,7 @@ class ServiceReason(Base):
     company_id = Column(Integer, ForeignKey('companies.company_id', ondelete='CASCADE'), nullable=False, index=True)
     reason = Column(String(128), nullable=False)
     duration_minutes = Column(Integer, default=60, server_default='60', nullable=False)  # Duración estimada en minutos
+    require_subtype = Column(Boolean, default=False, server_default='false', nullable=False)
     is_active = Column(Boolean, default=True, server_default='true', nullable=False)
 
     __table_args__ = (

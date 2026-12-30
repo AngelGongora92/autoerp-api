@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from sqlalchemy import select, func
 import math
-from .database import get_db, Order, OrderExtraItems, OrderExtraInfo, BodyworkDetailTypes, BodyworkDetails, OrderInventoryData, User, Vehicle, Model, Customer, Appointment, AppointmentStatus, OrderItem, InventoryTypes, InventoryItems, ServiceReason, ServiceSubtype
+from .database import get_db, Order, OrderExtraItems, OrderExtraInfo, BodyworkDetailTypes, BodyworkDetails, OrderInventoryData, User, Vehicle, Model, Customer, Appointment, AppointmentStatus, OrderItem, InventoryTypes, InventoryItems, ServiceReason, ServiceSubtype, ServiceSubtypeQuestion
 from sqlalchemy.orm import joinedload, selectinload
 from .schemas.user import CreateOrder, OrderResponse, OrderResponseNested, OrderUpdate, OrderExtraItemsResponse, OrderExtraInfoCreate, OrderExtraInfoResponse, BodyworkDetailTypesResponse, BodyworkDetailTypesCreate, BodyworkDetailsResponse, BodyworkDetailsCreate, BodyworkDetailTypesUpdate, BodyworkDetailsUpdate, InventoryTypesResponse, InventoryTypesCreate, InventoryItemsCreate, InventoryItemsResponse, InventoryItemsByTypeResponse, InventoryItemReorder, OrderInventoryDataCreate, OrderInventoryDataResponse, InventoryTypesReorder, InventoryTypesUpdate, InventoryItemsUpdate, OrdersPaginatedResponse, OrderItemCreate, OrderItemResponse
 from api.auth_deps import get_current_user
@@ -30,8 +30,8 @@ def _build_validated_order_items(
             ServiceReason.company_id == company_id,
         )
     ).all()
-    valid_reason_ids = {r.reason_id for r in reasons}
-    if len(valid_reason_ids) != len(reason_ids):
+    reasons_by_id = {r.reason_id: r for r in reasons}
+    if len(reasons_by_id) != len(reason_ids):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uno o más motivos seleccionados no pertenecen a la empresa.",
@@ -39,6 +39,7 @@ def _build_validated_order_items(
 
     subtype_ids = list({itm.subtype_id for itm in items_input if itm.subtype_id is not None})
     subtypes_by_id = {}
+    questions_by_subtype = {}
     if subtype_ids:
         subtypes = db.scalars(
             select(ServiceSubtype).where(
@@ -47,9 +48,25 @@ def _build_validated_order_items(
             )
         ).all()
         subtypes_by_id = {s.subtype_id: s for s in subtypes}
+        all_questions = db.scalars(
+            select(ServiceSubtypeQuestion).where(
+                ServiceSubtypeQuestion.subtype_id.in_(subtype_ids),
+                ServiceSubtypeQuestion.company_id == company_id,
+                ServiceSubtypeQuestion.is_active == True,
+            )
+        ).all()
+        for q in all_questions:
+            questions_by_subtype.setdefault(q.subtype_id, []).append(q)
 
     built_items: List[OrderItem] = []
     for itm in items_input:
+        reason_obj = reasons_by_id[itm.reason_id]
+        if getattr(reason_obj, "require_subtype", False) and itm.subtype_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"El motivo '{reason_obj.reason}' requiere seleccionar un subtipo.",
+            )
+
         if itm.subtype_id is not None:
             st = subtypes_by_id.get(itm.subtype_id)
             if not st or st.reason_id != itm.reason_id:
@@ -57,8 +74,29 @@ def _build_validated_order_items(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="El subtipo seleccionado no corresponde al motivo elegido.",
                 )
+            if getattr(st, "has_questionnaire", False):
+                mandatory_questions = [q for q in questions_by_subtype.get(st.subtype_id, []) if q.is_mandatory]
+                if mandatory_questions:
+                    answers_map = {
+                        a.question_id: a.answer
+                        for a in (itm.questionnaire_answers or [])
+                        if a.question_id is not None
+                    }
+                    for mq in mandatory_questions:
+                        ans = answers_map.get(mq.question_id)
+                        if ans is None or (isinstance(ans, str) and not ans.strip()):
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"La pregunta '{mq.label}' es obligatoria para el subtipo '{st.name}'.",
+                            )
+
         cust_comments = (itm.customer_comments or "").strip() or None
         internal_obs = (itm.internal_observations or "").strip() or None
+        q_answers = (
+            [a.model_dump() for a in itm.questionnaire_answers]
+            if itm.questionnaire_answers
+            else None
+        )
         built_items.append(
             OrderItem(
                 order_id=order_id,
@@ -68,6 +106,7 @@ def _build_validated_order_items(
                 notes=cust_comments,
                 customer_comments=cust_comments,
                 internal_observations=internal_obs,
+                questionnaire_answers=q_answers,
                 priority_id=itm.priority_id or default_priority_id or 2,
                 quantity=1.0,
                 unit_price=0.0,
