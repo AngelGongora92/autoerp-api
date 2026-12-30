@@ -241,12 +241,19 @@ class VehicleTypeCreate(BaseModel):
 
 # --- Esquemas para Órdenes ---
 
+class OrderItemQuestionAnswer(BaseModel):
+    question_id: Optional[int] = None
+    label: str
+    input_type: str
+    answer: Optional[Any] = None
+
 class OrderItemCreate(BaseModel):
     reason_id: int
     subtype_id: Optional[int] = None
     customer_comments: Optional[str] = None
     internal_observations: Optional[str] = None
     priority_id: Optional[int] = None
+    questionnaire_answers: Optional[List[OrderItemQuestionAnswer]] = None
 
 class CreateOrder(BaseModel):
     c_order_id: str
@@ -271,23 +278,50 @@ class PriorityResponse(BaseModel):
     priority_id: int
     level: str
 
+class ServiceSubtypeQuestionInput(BaseModel):
+    question_id: Optional[int] = None
+    label: str
+    input_type: str
+    position: Optional[int] = None
+    description: Optional[str] = None
+    picture_upload: bool = False
+    is_mandatory: bool = False
+    is_active: bool = True
+
+class ServiceSubtypeQuestionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    question_id: int
+    subtype_id: int
+    company_id: int
+    label: str
+    input_type: str
+    position: int = 0
+    description: Optional[str] = None
+    picture_upload: bool = False
+    is_mandatory: bool = False
+    is_active: bool = True
+
 class ServiceSubtypeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     subtype_id: int
     company_id: int
     reason_id: int
     name: str
+    has_questionnaire: bool = False
     is_active: bool = True
     created_at: Optional[datetime] = None
+    questions: List[ServiceSubtypeQuestionResponse] = []
 
 class ServiceSubtypeCreate(BaseModel):
     reason_id: int
     name: str
+    has_questionnaire: Optional[bool] = False
     is_active: Optional[bool] = True
 
 class ServiceSubtypeUpdate(BaseModel):
     reason_id: Optional[int] = None
     name: Optional[str] = None
+    has_questionnaire: Optional[bool] = None
     is_active: Optional[bool] = None
 
 class ServiceReasonSummary(BaseModel):
@@ -295,6 +329,7 @@ class ServiceReasonSummary(BaseModel):
     reason_id: int
     reason: str
     duration_minutes: Optional[int] = 60
+    require_subtype: bool = False
     is_active: Optional[bool] = True
 
 class OrderItemResponse(BaseModel):
@@ -308,6 +343,7 @@ class OrderItemResponse(BaseModel):
     details: Optional[str] = None
     customer_comments: Optional[str] = None
     internal_observations: Optional[str] = None
+    questionnaire_answers: Optional[List[OrderItemQuestionAnswer]] = None
     priority_id: Optional[int] = None
     quantity: float = 1.0
     unit_price: Optional[float] = None
@@ -632,17 +668,20 @@ class ServiceReasonResponse(BaseModel):
     company_id: Optional[int] = None
     reason: str
     duration_minutes: Optional[int] = 60
+    require_subtype: bool = False
     is_active: bool = True
     subtypes: List[ServiceSubtypeResponse] = []
 
 class ServiceReasonCreate(BaseModel):
     reason: str
     duration_minutes: Optional[int] = 60
+    require_subtype: Optional[bool] = False
     is_active: Optional[bool] = True
 
 class ServiceReasonUpdate(BaseModel):
     reason: Optional[str] = None
     duration_minutes: Optional[int] = None
+    require_subtype: Optional[bool] = None
     is_active: Optional[bool] = None
 
 AppointmentReasonResponse = ServiceReasonResponse
